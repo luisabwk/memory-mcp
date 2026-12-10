@@ -20,6 +20,7 @@
  */
 import { randomUUID, randomBytes } from 'node:crypto';
 import { getMongoDb } from './services/mongo.js';
+import { InvalidTokenError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 const ACCESS_TOKEN_TTL = 3600; // 1 hour in seconds
 const AUTH_CODE_TTL = 300; // 5 minutes in seconds
 // ---------------------------------------------------------------------------
@@ -201,11 +202,11 @@ export class InMemoryOAuthProvider {
         const accessCol = await this.accessTokensCol();
         const stored = await accessCol.findOne({ _id: token });
         if (!stored)
-            throw new Error('Invalid access token');
+            throw new InvalidTokenError('Invalid access token');
         const expiresAtEpoch = Math.floor(stored.expires_at.getTime() / 1000);
         if (expiresAtEpoch < Math.floor(Date.now() / 1000)) {
             await accessCol.deleteOne({ _id: token });
-            throw new Error('Access token expired');
+            throw new InvalidTokenError('Access token expired');
         }
         return {
             token: stored._id,

@@ -15,13 +15,13 @@ import express from 'express';
 import { randomUUID } from 'node:crypto';
 import * as dotenv from 'dotenv';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { mcpAuthRouter } from '@modelcontextprotocol/sdk/server/auth/router.js';
 import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import { createMemoryMcpServer } from './server.js';
 import { InMemoryOAuthProvider } from './auth-provider.js';
 import { GoogleBroker, BrokerError } from './google-broker.js';
 import { makeMcpAuth } from './mcp-auth.js';
+import { createOAuthDiscovery } from './oauth-discovery.js';
 dotenv.config();
 const PUBLIC_PORT = parseInt(process.env.MCP_HTTP_PORT ?? process.env.PORT ?? '3000', 10);
 const INTERNAL_PORT = parseInt(process.env.INTERNAL_PORT ?? '8767', 10);
@@ -72,12 +72,12 @@ async function main() {
     const broker = new GoogleBroker();
     const oauthProvider = new InMemoryOAuthProvider(broker);
     // Mount OAuth routes (/.well-known, /authorize, /token, /register)
-    app.use(mcpAuthRouter({
+    const oauthDiscovery = createOAuthDiscovery({
+        baseUrl: BASE_URL,
         provider: oauthProvider,
-        issuerUrl: new URL(BASE_URL),
-        baseUrl: new URL(BASE_URL),
         serviceDocumentationUrl: new URL('https://github.com/luisabwk/memory-mcp'),
-    }));
+    });
+    app.use(oauthDiscovery.authRouter);
     // Health check (no auth)
     app.get('/health', (_req, res) => {
         res.json({ status: 'ok', service: 'memory-mcp', version: '2.1.0' });
@@ -100,7 +100,10 @@ async function main() {
         }
     });
     // MCP endpoint: porta pública só aceita OAuth bearer; porta interna também aceita service token.
-    const oauthBearer = requireBearerAuth({ verifier: oauthProvider });
+    const oauthBearer = requireBearerAuth({
+        verifier: oauthProvider,
+        resourceMetadataUrl: oauthDiscovery.resourceMetadataUrl,
+    });
     const mcpAuth = makeMcpAuth({
         internalPort: INTERNAL_PORT,
         serviceToken: process.env.MEMORY_SERVICE_TOKEN,

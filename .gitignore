@@ -2,3 +2,7 @@ node_modules/
 .env
 .env.local
 *.log
+.metrics/
+target/coverage/
+target/mutation-workers/
+target/mutator-backup/
