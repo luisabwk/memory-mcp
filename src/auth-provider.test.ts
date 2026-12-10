@@ -34,6 +34,7 @@ vi.mock('./services/mongo.js', () => ({
   getMongoDb: vi.fn(async () => fakeDb),
 }));
 
+import { InvalidTokenError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import { InMemoryOAuthProvider } from './auth-provider.js';
 
 function fakeBroker() {
@@ -125,8 +126,42 @@ describe('identity threading: code → access token → refresh token → verify
     expect(refreshedAuthInfo.extra).toEqual({ email: 'guilhermeconter@gmail.com' });
   });
 
-  it('verifyAccessToken lança para token desconhecido (não devolve identidade nenhuma)', async () => {
+  it('verifyAccessToken lança InvalidTokenError para token desconhecido (gera 401 com WWW-Authenticate, não 500)', async () => {
     const provider = new InMemoryOAuthProvider(fakeBroker() as any);
-    await expect(provider.verifyAccessToken('at_does_not_exist')).rejects.toThrow(/Invalid access token/);
+    await expect(provider.verifyAccessToken('at_does_not_exist')).rejects.toBeInstanceOf(InvalidTokenError);
+  });
+
+  it('verifyAccessToken lança InvalidTokenError e remove token expirado', async () => {
+    const provider = new InMemoryOAuthProvider(fakeBroker() as any);
+    storeFor('oauth_access_tokens').set('at_expired', {
+      _id: 'at_expired',
+      client_id: 'c1',
+      scopes: [],
+      email: 'luisa.barwinski@gmail.com',
+      expires_at: new Date(Date.now() - 10_000),
+      created_at: new Date(Date.now() - 20_000),
+    });
+    await expect(provider.verifyAccessToken('at_expired')).rejects.toBeInstanceOf(InvalidTokenError);
+    expect(storeFor('oauth_access_tokens').has('at_expired')).toBe(false);
+  });
+
+  it('verifyAccessToken aceita token no segundo exato de expiração (limite <)', async () => {
+    const nowMs = 1_700_000_000_000;
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(nowMs);
+    try {
+      const provider = new InMemoryOAuthProvider(fakeBroker() as any);
+      storeFor('oauth_access_tokens').set('at_boundary', {
+        _id: 'at_boundary',
+        client_id: 'c1',
+        scopes: ['memory'],
+        email: 'luisa.barwinski@gmail.com',
+        expires_at: new Date(nowMs),
+        created_at: new Date(nowMs - 10_000),
+      });
+      const authInfo = await provider.verifyAccessToken('at_boundary');
+      expect(authInfo.extra).toEqual({ email: 'luisa.barwinski@gmail.com' });
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 });

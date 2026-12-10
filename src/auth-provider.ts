@@ -25,6 +25,7 @@ import { getMongoDb } from './services/mongo.js';
 import type { GoogleBroker, VerifiedPendingAuth } from './google-broker.js';
 import type { Response } from 'express';
 import type { OAuthServerProvider, AuthorizationParams } from '@modelcontextprotocol/sdk/server/auth/provider.js';
+import { InvalidTokenError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import type { OAuthRegisteredClientsStore } from '@modelcontextprotocol/sdk/server/auth/clients.js';
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
 import type {
@@ -295,13 +296,13 @@ export class InMemoryOAuthProvider implements OAuthServerProvider {
   async verifyAccessToken(token: string): Promise<AuthInfo> {
     const accessCol = await this.accessTokensCol();
     const stored = await accessCol.findOne({ _id: token });
-    if (!stored) throw new Error('Invalid access token');
+    if (!stored) throw new InvalidTokenError('Invalid access token');
 
     const expiresAtEpoch = Math.floor(stored.expires_at.getTime() / 1000);
 
     if (expiresAtEpoch < Math.floor(Date.now() / 1000)) {
       await accessCol.deleteOne({ _id: token });
-      throw new Error('Access token expired');
+      throw new InvalidTokenError('Access token expired');
     }
 
     return {
